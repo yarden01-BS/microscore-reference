@@ -1,0 +1,9 @@
+# Environnement et caches
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+
+# Modèle entraîné (se régénère avec : python run_pipeline.py)
+models/*.joblib
