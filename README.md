@@ -16,7 +16,7 @@ rapport (par exemple : retard de plus de 30 jours).
 Prérequis : Git, Python 3.10 ou plus récent, VS Code (extensions Python et Jupyter).
 
 ```bash
-git clone LIEN_DU_DEPOT
+git clone https://github.com/yarden01-BS/microscore-reference.git
 cd microscore-reference
 python -m venv .venv
 ```
@@ -24,9 +24,10 @@ python -m venv .venv
 Activer l'environnement :
 
 ```bash
-source .venv/bin/activate            # Mac / Linux
-source .venv/Scripts/activate        # Windows, Git Bash
-.venv\Scripts\Activate.ps1           # Windows, PowerShell
+source .venv/bin/activate              # Mac / Linux
+source .venv/Scripts/activate          # Windows, Git Bash
+.\.venv\Scripts\Activate.ps1           # Windows, PowerShell
+.venv\Scripts\activate.bat             # Windows, CMD
 ```
 
 Puis :
