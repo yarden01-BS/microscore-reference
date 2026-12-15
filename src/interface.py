@@ -17,8 +17,8 @@ from PIL import Image
 
 from src import config as cfg
 from src import predire
-from src.champs import (CHAMPS, EXEMPLES, SECTIONS, convertir_saisie, pourcentage,
-                        valeur_pour_saisie)
+from src.champs import (CHAMPS, EXEMPLES, SECTIONS, convertir_saisie, formater_valeur,
+                        pourcentage, valeur_pour_saisie)
 
 # Palette : bleu-vert profond pour l'identité, trois couleurs réservées au verdict.
 # Chaque couleur est un couple (mode clair, mode sombre).
@@ -62,6 +62,11 @@ class MicroScoreApp(ctk.CTk):
 
         self.entrees = {}       # clé du champ -> objet qui possède .get()
         self.fichier_lot = None
+        self.lot_donnees = None     # fichier lu
+        self.lot_pret = None        # dossiers préparés (nettoyés)
+        self.lot_resultats = None   # probabilité et niveau de chaque dossier
+        self.lot_sortie = None      # tableau ordonné prêt à exporter
+        self.zone_lot = None
         self._images = []       # garde une référence aux images affichées
 
         self._construire_entete()
@@ -345,7 +350,8 @@ class MicroScoreApp(ctk.CTk):
                          font=police(14), text_color=COULEURS["texte"]).pack(pady=30)
             return
 
-        comparaison = pd.read_csv(cfg.FICHIER_COMPARAISON, index_col=0, encoding="utf-8")
+        comparaison = predire.lire_csv(cfg.FICHIER_COMPARAISON)
+        comparaison = comparaison.set_index(comparaison.columns[0])
         retenu = ""
         if cfg.FICHIER_METRIQUES.exists():
             with open(cfg.FICHIER_METRIQUES, encoding="utf-8") as f:
@@ -408,23 +414,28 @@ class MicroScoreApp(ctk.CTk):
         ctk.CTkLabel(carte, text="", image=image_ctk).pack(padx=16, pady=(0, 14))
 
     # ------------------------------------------------------------ onglet 3
+    LIMITE_AFFICHAGE_LOT = 100
+
     def _onglet_lot(self, tab):
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(2, weight=1)
+
         carte = ctk.CTkFrame(tab, fg_color=COULEURS["carte"], corner_radius=12,
                              border_width=1, border_color=COULEURS["bord"])
-        carte.pack(fill="x", pady=(0, 12))
+        carte.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         ctk.CTkLabel(carte, text="Évaluer plusieurs dossiers à la fois", font=police(15, True),
                      text_color=COULEURS["primaire"]).pack(anchor="w", padx=16, pady=(12, 4))
         ctk.CTkLabel(
-            carte, font=police(13), anchor="w", justify="left", wraplength=1000,
-            text_color=COULEURS["texte"],
-            text="Choisissez un fichier CSV contenant un dossier par ligne. Colonnes attendues : "
-                 + ", ".join(cfg.COLONNES_BRUTES)
-                 + ". Le programme crée un nouveau fichier « nom_predictions.csv » avec la "
-                   "probabilité de défaut et le niveau de risque de chaque dossier.",
+            carte, font=police(12), anchor="w", justify="left", wraplength=1000,
+            text_color=COULEURS["texte_doux"],
+            text="Choisissez un fichier CSV (un dossier par ligne). Les résultats s'affichent "
+                 "ci-dessous, du plus risqué au moins risqué ; « Détail » ouvre le dossier dans "
+                 "l'onglet d'évaluation. Colonnes attendues : "
+                 + ", ".join(cfg.COLONNES_BRUTES) + ".",
         ).pack(fill="x", padx=16, pady=(0, 10))
 
         ligne = ctk.CTkFrame(carte, fg_color="transparent")
-        ligne.pack(fill="x", padx=16, pady=(0, 10))
+        ligne.pack(fill="x", padx=16, pady=(0, 6))
         ctk.CTkButton(
             ligne, text="Choisir un fichier CSV…", height=38, font=police(13),
             fg_color="transparent", border_width=1, border_color=COULEURS["primaire"],
@@ -435,14 +446,53 @@ class MicroScoreApp(ctk.CTk):
             ligne, text="Lancer les prédictions", height=38, font=police(13, True),
             fg_color=COULEURS["primaire"], hover_color=COULEURS["primaire_survol"],
             text_color=("#FFFFFF", "#0C1720"), command=self.lancer_lot,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 10))
+        self.btn_export = ctk.CTkButton(
+            ligne, text="Enregistrer les résultats (CSV)…", height=38, font=police(13),
+            fg_color="transparent", border_width=1, border_color=COULEURS["primaire"],
+            text_color=COULEURS["primaire"], hover_color=COULEURS["bord"],
+            command=self.exporter_lot, state="disabled")
+        self.btn_export.pack(side="left")
+
         self.lbl_fichier = ctk.CTkLabel(carte, text="Aucun fichier choisi", font=police(13),
                                         anchor="w", text_color=COULEURS["texte_doux"])
         self.lbl_fichier.pack(fill="x", padx=16)
         self.lbl_lot = ctk.CTkLabel(carte, text="", font=police(13), anchor="w",
                                     justify="left", wraplength=1000,
                                     text_color=COULEURS["texte"])
-        self.lbl_lot.pack(fill="x", padx=16, pady=(8, 14))
+        self.lbl_lot.pack(fill="x", padx=16, pady=(4, 12))
+
+        resume = ctk.CTkFrame(tab, fg_color="transparent")
+        resume.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        self.compteurs = {}
+        for i, niveau in enumerate(("élevé", "modéré", "faible")):
+            resume.grid_columnconfigure(i, weight=1)
+            bloc = ctk.CTkFrame(resume, fg_color=COULEUR_NIVEAU[niveau], corner_radius=12)
+            bloc.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 0))
+            nombre = ctk.CTkLabel(bloc, text="-", font=police(26, True), text_color="white",
+                                  anchor="w")
+            nombre.pack(fill="x", padx=16, pady=(10, 0))
+            ctk.CTkLabel(bloc, text=f"Risque {niveau}", font=police(13), text_color="white",
+                         anchor="w").pack(fill="x", padx=16, pady=(0, 10))
+            self.compteurs[niveau] = nombre
+
+        self.tableau_lot = ctk.CTkScrollableFrame(
+            tab, fg_color=COULEURS["carte"], corner_radius=12,
+            border_width=1, border_color=COULEURS["bord"])
+        self.tableau_lot.grid(row=2, column=0, sticky="nsew")
+        self._message_lot("Aucun résultat pour l'instant.")
+
+    def _renouveler_zone_lot(self):
+        if self.zone_lot is not None:
+            self.zone_lot.destroy()
+        self.zone_lot = ctk.CTkFrame(self.tableau_lot, fg_color="transparent")
+        self.zone_lot.pack(fill="x", padx=8, pady=8)
+        return self.zone_lot
+
+    def _message_lot(self, texte):
+        zone = self._renouveler_zone_lot()
+        ctk.CTkLabel(zone, text=texte, font=police(13),
+                     text_color=COULEURS["texte_doux"]).pack(pady=20)
 
     def choisir_fichier(self):
         chemin = filedialog.askopenfilename(
@@ -462,15 +512,103 @@ class MicroScoreApp(ctk.CTk):
                                    text_color=ROUGE_ERREUR)
             return
         try:
-            chemin, repartition = predire.predire_fichier(self.fichier_lot, bundle=self.bundle)
+            donnees = predire.lire_csv(self.fichier_lot)
+            resultats, pret = predire.predire_lot(donnees, self.bundle)
         except Exception as erreur:
             self.lbl_lot.configure(text=f"Échec : {erreur}", text_color=ROUGE_ERREUR)
-            messagebox.showerror("Erreur", str(erreur))
             return
-        total = sum(repartition.values())
-        detail = ", ".join(f"{repartition.get(n, 0)} {n}" for n in ("élevé", "modéré", "faible"))
+        self.lot_donnees, self.lot_pret, self.lot_resultats = donnees, pret, resultats
+        self.lot_sortie = predire.assembler_sortie(donnees, resultats)
+        self.btn_export.configure(state="normal")
+        self._afficher_lot()
+
+    def _afficher_lot(self):
+        resultats = self.lot_resultats
+        comptes = resultats["niveau_risque"].value_counts()
+        for niveau, etiquette in self.compteurs.items():
+            etiquette.configure(text=str(int(comptes.get(niveau, 0))))
+        total = len(resultats)
+        affiches = min(total, self.LIMITE_AFFICHAGE_LOT)
+        note = "" if affiches == total else \
+            f" Affichage limité aux {affiches} dossiers les plus risqués : le fichier exporté contient tout."
         self.lbl_lot.configure(
-            text=f"{total} dossiers évalués (risque : {detail}).\nFichier enregistré : {chemin}",
+            text=f"{total} dossiers évalués.{note}", text_color=COULEURS["texte"])
+
+        zone = self._renouveler_zone_lot()
+        colonnes = ["Dossier", "Niveau", "Probabilité", "Montant du crédit", "Revenu mensuel", ""]
+        for j, titre in enumerate(colonnes):
+            zone.grid_columnconfigure(j, weight=1 if j == 0 else 0, minsize=0 if j == 0 else 130)
+            ctk.CTkLabel(zone, text=titre, font=police(12, True), anchor="w",
+                         text_color=COULEURS["texte_doux"]).grid(
+                row=0, column=j, sticky="w", padx=8, pady=(0, 6))
+
+        ordre = resultats.sort_values("probabilite_defaut", ascending=False).head(affiches)
+        for rang, (indice, ligne) in enumerate(ordre.iterrows(), start=1):
+            niveau = ligne["niveau_risque"]
+            ctk.CTkLabel(zone, text=self._libelle_dossier(indice), font=police(13),
+                         anchor="w", text_color=COULEURS["texte"]).grid(
+                row=rang, column=0, sticky="w", padx=8, pady=3)
+            ctk.CTkLabel(zone, text=niveau, font=police(12, True), text_color="white",
+                         fg_color=COULEUR_NIVEAU[niveau], corner_radius=6, width=90).grid(
+                row=rang, column=1, sticky="w", padx=8, pady=3)
+            ctk.CTkLabel(zone, text=pourcentage(ligne["probabilite_defaut"]), font=police(13),
+                         anchor="w", text_color=COULEURS["texte"]).grid(
+                row=rang, column=2, sticky="w", padx=8, pady=3)
+            for colonne, cle in ((3, "montant_credit"), (4, "revenu_mensuel")):
+                ctk.CTkLabel(zone, text=self._valeur_lot(indice, cle), font=police(13),
+                             anchor="w", text_color=COULEURS["texte"]).grid(
+                    row=rang, column=colonne, sticky="w", padx=8, pady=3)
+            ctk.CTkButton(
+                zone, text="Détail", width=70, height=28, font=police(12),
+                fg_color="transparent", border_width=1, border_color=COULEURS["primaire"],
+                text_color=COULEURS["primaire"], hover_color=COULEURS["bord"],
+                command=lambda i=indice: self.voir_detail(i),
+            ).grid(row=rang, column=5, sticky="w", padx=8, pady=3)
+
+    def _libelle_dossier(self, indice):
+        """Identifiant du dossier : première colonne hors modèle (ex. reference), sinon n° de ligne."""
+        autres = [c for c in self.lot_donnees.columns if c not in cfg.COLONNES_BRUTES]
+        if autres:
+            valeur = self.lot_donnees.loc[indice, autres[0]]
+            if pd.notna(valeur):
+                return str(valeur)
+        return f"Ligne {int(indice) + 1}"
+
+    def _valeur_lot(self, indice, cle):
+        valeur = self.lot_pret.loc[indice, cle]
+        return formater_valeur(cle, None if pd.isna(valeur) else float(valeur))
+
+    def voir_detail(self, indice):
+        """Affiche un dossier du fichier dans l'onglet d'évaluation (verdict et facteurs)."""
+        ligne = self.lot_pret.loc[[indice], cfg.COLONNES_BRUTES]
+        for champ in CHAMPS:
+            valeur = ligne.iloc[0][champ["cle"]]
+            objet = self.entrees[champ["cle"]]
+            if pd.isna(valeur):
+                if champ["type"] != "choix":
+                    objet.delete(0, "end")
+            else:
+                self._ecrire(champ, valeur)
+        resultat = predire.resultat_depuis_ligne(ligne, self.bundle)
+        self._afficher_resultat(resultat)
+        self.onglets.set(ONGLET_EVALUATION)
+
+    def exporter_lot(self):
+        if self.lot_sortie is None:
+            return
+        proposition = Path(self.fichier_lot).stem + "_predictions.csv"
+        chemin = filedialog.asksaveasfilename(
+            title="Enregistrer les résultats", defaultextension=".csv",
+            initialfile=proposition, filetypes=[("Fichiers CSV", "*.csv")])
+        if not chemin:
+            return
+        try:
+            predire.enregistrer_resultats(self.lot_sortie, chemin)
+        except Exception as erreur:
+            messagebox.showerror("Erreur", f"Enregistrement impossible : {erreur}")
+            return
+        self.lbl_lot.configure(
+            text=f"Résultats enregistrés : {chemin}\n(ouvrable directement dans Excel)",
             text_color=COULEURS["texte"])
 
 

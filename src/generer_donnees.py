@@ -188,7 +188,8 @@ def generer_jeu_brut(n=cfg.N_CLIENTS, seed=cfg.RANDOM_STATE):
 
 def sauvegarder(df, chemin=cfg.DATA_BRUT):
     chemin.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(chemin, index=False, encoding="utf-8")
+    # Format compatible Excel (FR) : séparateur point-virgule, virgule décimale, BOM UTF-8.
+    df.to_csv(chemin, index=False, sep=";", decimal=",", encoding="utf-8-sig")
     return chemin
 
 

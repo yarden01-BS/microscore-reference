@@ -36,6 +36,7 @@ def charger_modele(chemin=cfg.MODELE_FINAL, forcer=False):
     return _BUNDLE
 
 
+# ---------------------------------------------------------------- un dossier
 def valider_infos(infos):
     """Vérifie un dossier (types, bornes, modalités). Retourne le dossier nettoyé.
 
@@ -97,11 +98,9 @@ def _facteurs(contributions, nombre_hausse=4, nombre_baisse=3):
     return hausse, baisse
 
 
-def predire_client(infos, bundle=None):
-    """Prédit le risque de défaut d'un dossier (dictionnaire de colonnes -> valeurs)."""
+def resultat_depuis_ligne(ligne, bundle=None):
+    """Résultat détaillé pour un dossier déjà préparé (DataFrame d'une ligne)."""
     bundle = bundle or charger_modele()
-    dossier = valider_infos(infos)
-    ligne = pd.DataFrame([dossier])[cfg.COLONNES_BRUTES]
     probabilite = float(bundle["modele"].predict_proba(ligne)[0, 1])
     niveau = niveau_risque(probabilite, bundle["seuil"])
     contributions = interpretation.contributions(
@@ -118,27 +117,82 @@ def predire_client(infos, bundle=None):
     }
 
 
-def predire_fichier(chemin_entree, chemin_sortie=None, bundle=None):
-    """Prédit le risque de chaque dossier d'un fichier CSV et enregistre le résultat."""
+def predire_client(infos, bundle=None):
+    """Prédit le risque de défaut d'un dossier (dictionnaire de colonnes -> valeurs)."""
     bundle = bundle or charger_modele()
-    chemin_entree = Path(chemin_entree)
-    donnees = pd.read_csv(chemin_entree, encoding="utf-8")
+    dossier = valider_infos(infos)
+    ligne = pd.DataFrame([dossier])[cfg.COLONNES_BRUTES]
+    return resultat_depuis_ligne(ligne, bundle)
+
+
+# ---------------------------------------------------------------- plusieurs dossiers
+def lire_csv(chemin):
+    """Lit un fichier CSV de dossiers, qu'il vienne d'Excel (point-virgule, virgule
+    décimale, éventuellement encodage Windows) ou d'un export classique (virgule, point)."""
+    chemin = Path(chemin)
+    entete = chemin.read_bytes().split(b"\n", 1)[0]
+    separateur = ";" if entete.count(b";") > entete.count(b",") else ","
+    decimal = "," if separateur == ";" else "."
+    for encodage in ("utf-8-sig", "cp1252"):
+        try:
+            return pd.read_csv(chemin, sep=separateur, decimal=decimal, encoding=encodage)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("Encodage du fichier non reconnu : l'enregistrer au format CSV UTF-8.")
+
+
+def preparer_lot(donnees):
+    """Normalise le texte et convertit les valeurs aberrantes en valeurs manquantes."""
     manquantes = [c for c in cfg.COLONNES_BRUTES if c not in donnees.columns]
     if manquantes:
         raise ValueError("Colonnes absentes du fichier : " + ", ".join(manquantes))
+    return traiter_aberrations(normaliser_texte(donnees[cfg.COLONNES_BRUTES]))
 
-    pret = traiter_aberrations(normaliser_texte(donnees[cfg.COLONNES_BRUTES]))
+
+def predire_lot(donnees, bundle=None):
+    """Prédit tous les dossiers. Retourne (résultats, dossiers préparés), même index."""
+    bundle = bundle or charger_modele()
+    pret = preparer_lot(donnees)
     probas = bundle["modele"].predict_proba(pret)[:, 1]
-    sortie = donnees.copy()
-    sortie["probabilite_defaut"] = np.round(probas, 4)
-    sortie["niveau_risque"] = [niveau_risque(p, bundle["seuil"]) for p in probas]
+    resultats = pd.DataFrame({
+        "probabilite_defaut": np.round(probas, 4),
+        "niveau_risque": [niveau_risque(p, bundle["seuil"]) for p in probas],
+    }, index=donnees.index)
+    return resultats, pret
 
+
+def assembler_sortie(donnees, resultats):
+    """Tableau ordonné : identifiants du fichier, résultat, puis les 18 informations du dossier."""
+    colonnes_resultat = {"niveau_risque", "probabilite_defaut", "probabilite_defaut_pct"}
+    autres = [c for c in donnees.columns
+              if c not in cfg.COLONNES_BRUTES and c not in colonnes_resultat]
+    resultat = pd.DataFrame({
+        "niveau_risque": resultats["niveau_risque"],
+        "probabilite_defaut_pct": (resultats["probabilite_defaut"] * 100).round(1),
+    }, index=donnees.index)
+    return pd.concat([donnees[autres], resultat, donnees[cfg.COLONNES_BRUTES]], axis=1)
+
+
+def enregistrer_resultats(sortie, chemin):
+    """CSV lisible directement dans Excel en français (point-virgule, virgule décimale)."""
+    sortie.to_csv(chemin, index=False, sep=";", decimal=",", encoding="utf-8-sig")
+    return Path(chemin)
+
+
+def predire_fichier(chemin_entree, chemin_sortie=None, bundle=None):
+    """Prédit chaque dossier d'un fichier CSV et enregistre un fichier de résultats ordonné."""
+    bundle = bundle or charger_modele()
+    chemin_entree = Path(chemin_entree)
+    donnees = lire_csv(chemin_entree)
+    resultats, _ = predire_lot(donnees, bundle)
+    sortie = assembler_sortie(donnees, resultats)
     chemin_sortie = Path(chemin_sortie) if chemin_sortie else \
         chemin_entree.with_name(chemin_entree.stem + "_predictions.csv")
-    sortie.to_csv(chemin_sortie, index=False, encoding="utf-8")
-    return chemin_sortie, sortie["niveau_risque"].value_counts().to_dict()
+    enregistrer_resultats(sortie, chemin_sortie)
+    return chemin_sortie, resultats["niveau_risque"].value_counts().to_dict()
 
 
+# ---------------------------------------------------------------- console
 def _saisie_console():
     """Demande les informations d'un dossier au clavier."""
     infos = {}

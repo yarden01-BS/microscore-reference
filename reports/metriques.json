@@ -1,0 +1,39 @@
+{
+  "modele_retenu": "Régression logistique",
+  "seuil": 0.28,
+  "baseline": {
+    "accuracy": 0.815,
+    "precision": 0.0,
+    "rappel": 0.0,
+    "f1": 0.0,
+    "auc_roc": 0.5
+  },
+  "test": {
+    "Régression logistique": {
+      "accuracy": 0.8125,
+      "precision": 0.49411764705882355,
+      "rappel": 0.5675675675675675,
+      "f1": 0.5283018867924528,
+      "auc_roc": 0.7912866854584646
+    },
+    "KNN": {
+      "accuracy": 0.7825,
+      "precision": 0.4235294117647059,
+      "rappel": 0.4864864864864865,
+      "f1": 0.4528301886792453,
+      "auc_roc": 0.699075609351683
+    },
+    "Arbre de décision": {
+      "accuracy": 0.625,
+      "precision": 0.2840909090909091,
+      "rappel": 0.6756756756756757,
+      "f1": 0.4,
+      "auc_roc": 0.69302354501741
+    }
+  },
+  "auc_validation_croisee": {
+    "Régression logistique": 0.7740708353719807,
+    "KNN": 0.7290333614406407,
+    "Arbre de décision": 0.69140172926863
+  }
+}

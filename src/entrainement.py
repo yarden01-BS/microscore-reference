@@ -10,6 +10,7 @@ from src.evaluation import evaluer, tableau_comparatif
 from src.generer_donnees import generer_jeu_brut, sauvegarder
 from src.modeles import NOM_ARBRE, NOM_LOGREG, entrainer_tous, get_baseline
 from src.nettoyage import nettoyer
+from src.predire import lire_csv
 from src.preprocessing import separer_donnees
 
 
@@ -17,10 +18,10 @@ def charger_donnees_nettoyees(regenerer=False, verbose=True):
     """Charge (ou génère) les données brutes, les nettoie et sauvegarde le résultat."""
     if regenerer or not cfg.DATA_BRUT.exists():
         sauvegarder(generer_jeu_brut())
-    brut = pd.read_csv(cfg.DATA_BRUT, encoding="utf-8")
+    brut = lire_csv(cfg.DATA_BRUT)
     propre = nettoyer(brut, verbose=verbose)
     cfg.DATA_NETTOYE.parent.mkdir(parents=True, exist_ok=True)
-    propre.to_csv(cfg.DATA_NETTOYE, index=False, encoding="utf-8")
+    propre.to_csv(cfg.DATA_NETTOYE, index=False, sep=";", decimal=",", encoding="utf-8-sig")
     return brut, propre
 
 
@@ -73,7 +74,8 @@ def lancer_entrainement(figures=True, verbose=True):
     comparaison.insert(0, "seuil", [round(resultats[n]["seuil"], 2) for n in comparaison.index])
     comparaison.insert(0, "auc_cv", [round(resultats[n]["auc_cv"], 3) for n in comparaison.index])
     cfg.FICHIER_COMPARAISON.parent.mkdir(parents=True, exist_ok=True)
-    comparaison.to_csv(cfg.FICHIER_COMPARAISON, encoding="utf-8")
+    comparaison.index.name = "modele"
+    comparaison.to_csv(cfg.FICHIER_COMPARAISON, sep=";", decimal=",", encoding="utf-8-sig")
     dire(comparaison.to_string())
     dire(f"    Modèle retenu : {nom_retenu}")
 

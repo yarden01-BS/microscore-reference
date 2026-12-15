@@ -50,11 +50,26 @@ python app.py              # lance l'interface graphique
 (`models/microscore_modele.joblib`), les graphiques (`reports/figures/`) et le tableau de
 comparaison (`reports/comparaison_modeles.csv`).
 
-Autres modes de prédiction :
+### Prédire plusieurs dossiers (onglet « Dossiers en lot »)
+
+1. Choisir un fichier CSV (un dossier par ligne, les 18 colonnes du modèle ; une colonne
+   d'identifiant comme `reference` est facultative et conservée).
+2. Cliquer sur « Lancer les prédictions » : les résultats s'affichent dans l'application,
+   classés du plus risqué au moins risqué, avec le nombre de dossiers par niveau de risque.
+3. « Détail » ouvre un dossier dans l'onglet d'évaluation (verdict et facteurs).
+4. « Enregistrer les résultats (CSV) » exporte un tableau ordonné : identifiant, niveau de
+   risque, probabilité (en %), puis les 18 informations du dossier. Le fichier s'ouvre
+   directement dans Excel en français (séparateur point-virgule).
+
+Le fichier d'entrée peut venir d'Excel (point-virgule, virgule décimale) ou d'un export
+classique (virgule, point décimal) : le format est détecté automatiquement. Les valeurs
+vides ou aberrantes sont gérées (imputation).
+
+### Autres modes de prédiction
 
 ```bash
 python -m src.predire                    # saisie guidée d'un dossier dans la console
-python -m src.predire mes_dossiers.csv   # prédictions pour un fichier CSV de dossiers
+python -m src.predire mes_dossiers.csv   # crée mes_dossiers_predictions.csv à côté du fichier
 ```
 
 ## Notebooks (à exécuter dans l'ordre)
